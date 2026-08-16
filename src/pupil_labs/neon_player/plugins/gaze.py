@@ -26,6 +26,23 @@ from pupil_labs.neon_player.utilities import (
 from pupil_labs.neon_recording import NeonRecording
 from pupil_labs.neon_recording.timeseries import WornTimeseries
 
+import cv2
+
+def read_gaze_remap_calibration(path):
+        if not path.exists():
+            return None
+
+        return np.fromfile(
+            path,
+            np.dtype(
+                [
+                    ("extrinsics_affine_matrix", "(4,4)d"),
+                    ("camera_matrix", "(3,3)d"),
+                    ("offset_start_ms", "<i4"),
+                    ("offset_end_ms", "<i4")
+                ]
+            )
+        )
 
 class Aggregation(enum.Enum):
     Raw = "Raw"
@@ -69,6 +86,10 @@ class GazeDataPlugin(neon_player.Plugin):
         self._offset_y = 0.0
         self.worn_data: WornTimeseries | None = None
 
+        self._remap_calibration_path = self.recording._rec_dir / "gaze_remap_calibration.bin"
+        self._remap_calibration = None
+        self._remap_distance = 1.25 #1
+
         self._visualizations: list[GazeVisualization] = [
             CircleViz(),
         ]
@@ -101,6 +122,12 @@ class GazeDataPlugin(neon_player.Plugin):
             self.worn_data = None
             logging.warning("Failed to load worn data")
 
+        self.scene_camera_matrix, self.scene_distortion_coefficients = get_scene_intrinsics(
+            self.recording
+        )
+
+        self._remap_calibration = read_gaze_remap_calibration(self._remap_calibration_path)
+
     def on_disabled(self) -> None:
         if self.worn_data:
             self.get_timeline().remove_timeline_plot("Worn")
@@ -116,7 +143,21 @@ class GazeDataPlugin(neon_player.Plugin):
 
         samples = self.get_gazes_for_scene(scene_idx)
         gazes = samples.point
-        offset_gazes = gazes + np.array([
+
+        offset_gazes = gazes
+
+        if len(offset_gazes) > 0 and self._remap_calibration is not None:
+            homo_gazes = unproject_points(offset_gazes, self.scene_camera_matrix, self.scene_distortion_coefficients)
+            target_camera_matrix = self._remap_calibration["camera_matrix"][0]
+            affine = self._remap_calibration["extrinsics_affine_matrix"][0]
+            if self._remap_distance is None:
+                homo_gazes = homo_gazes @ affine[:3, :3].T
+            else:
+                homo_gazes = (homo_gazes * self._remap_distance) @ affine[:3, :3].T + affine[:3, 3]
+            homo_gazes = homo_gazes / homo_gazes[:, [2]]
+            offset_gazes = (homo_gazes @ target_camera_matrix.T)[:, :2]
+
+        offset_gazes += np.array([
             self._offset_x * self.recording.scene.width,
             self._offset_y * self.recording.scene.height,
         ])
@@ -185,15 +226,11 @@ class GazeDataPlugin(neon_player.Plugin):
 
         export_gazes = self.recording.gaze[start_mask & stop_mask]
 
-        scene_camera_matrix, scene_distortion_coefficients = get_scene_intrinsics(
-            self.recording
-        )
-
         spherical_coords = cart_to_spherical(
             unproject_points(
                 export_gazes.point,
-                scene_camera_matrix,
-                scene_distortion_coefficients,
+                self.scene_camera_matrix,
+                self.scene_distortion_coefficients,
             )
         )
 
