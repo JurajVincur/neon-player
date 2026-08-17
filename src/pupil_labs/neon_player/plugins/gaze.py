@@ -37,9 +37,7 @@ def read_gaze_remap_calibration(path):
             np.dtype(
                 [
                     ("extrinsics_affine_matrix", "(4,4)d"),
-                    ("camera_matrix", "(3,3)d"),
-                    ("offset_start_ms", "<i4"),
-                    ("offset_end_ms", "<i4")
+                    ("camera_matrix", "(3,3)d")
                 ]
             )
         )
@@ -88,7 +86,7 @@ class GazeDataPlugin(neon_player.Plugin):
 
         self._remap_calibration_path = self.recording._rec_dir / "gaze_remap_calibration.bin"
         self._remap_calibration = None
-        self._remap_distance = 1.25 #1
+        self._remap_distance = None# 1.25 #1
 
         self._visualizations: list[GazeVisualization] = [
             CircleViz(),
