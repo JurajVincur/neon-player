@@ -37,7 +37,9 @@ def read_gaze_remap_calibration(path):
             np.dtype(
                 [
                     ("extrinsics_affine_matrix", "(4,4)d"),
-                    ("camera_matrix", "(3,3)d")
+                    ("camera_matrix", "(3,3)d"),
+                    ("offset_x", "<f8"),
+                    ("offset_y", "<f8"),
                 ]
             )
         )
@@ -86,7 +88,7 @@ class GazeDataPlugin(neon_player.Plugin):
 
         self._remap_calibration_path = self.recording._rec_dir / "gaze_remap_calibration.bin"
         self._remap_calibration = None
-        self._remap_distance = None# 1.25 #1
+        self._remap_distance = 1.5
 
         self._visualizations: list[GazeVisualization] = [
             CircleViz(),
@@ -125,6 +127,9 @@ class GazeDataPlugin(neon_player.Plugin):
         )
 
         self._remap_calibration = read_gaze_remap_calibration(self._remap_calibration_path)
+        if self._remap_calibration is not None:
+            self.offset_x = float(self._remap_calibration["offset_x"][0])
+            self.offset_y = float(self._remap_calibration["offset_y"][0])
 
     def on_disabled(self) -> None:
         if self.worn_data:
