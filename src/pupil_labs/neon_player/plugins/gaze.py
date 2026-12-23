@@ -40,6 +40,7 @@ def read_gaze_remap_calibration(path):
                     ("camera_matrix", "(3,3)d"),
                     ("offset_x", "<f8"),
                     ("offset_y", "<f8"),
+                    ("remap_distance", "<f8"),
                 ]
             )
         )
@@ -88,7 +89,6 @@ class GazeDataPlugin(neon_player.Plugin):
 
         self._remap_calibration_path = self.recording._rec_dir / "gaze_remap_calibration.bin"
         self._remap_calibration = None
-        self._remap_distance = 1.5
 
         self._visualizations: list[GazeVisualization] = [
             CircleViz(),
@@ -128,6 +128,7 @@ class GazeDataPlugin(neon_player.Plugin):
 
         self._remap_calibration = read_gaze_remap_calibration(self._remap_calibration_path)
         if self._remap_calibration is not None:
+            self._remap_distance = float(self._remap_calibration["remap_distance"][0])
             self.offset_x = float(self._remap_calibration["offset_x"][0])
             self.offset_y = float(self._remap_calibration["offset_y"][0])
 
@@ -153,7 +154,7 @@ class GazeDataPlugin(neon_player.Plugin):
             homo_gazes = unproject_points(offset_gazes, self.scene_camera_matrix, self.scene_distortion_coefficients)
             target_camera_matrix = self._remap_calibration["camera_matrix"][0]
             affine = self._remap_calibration["extrinsics_affine_matrix"][0]
-            if self._remap_distance is None:
+            if self._remap_distance == 0.0:
                 homo_gazes = homo_gazes @ affine[:3, :3].T
             else:
                 homo_gazes = (homo_gazes * self._remap_distance) @ affine[:3, :3].T + affine[:3, 3]
